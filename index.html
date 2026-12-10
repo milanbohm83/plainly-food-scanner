@@ -207,6 +207,17 @@ function analyse(p){
 const IK='plainly.ingredients.v1';
 let saved={};try{saved=JSON.parse(localStorage.getItem(IK)||'{}')}catch(e){}
 const saveIng=()=>{try{localStorage.setItem(IK,JSON.stringify(saved));return true}catch(e){return false}};
+async function pushIng(code){
+  const r=saved[code];if(!r)return false;
+  try{const x=await fetch('/api/ingredients',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code,text:r.text,name:r.name,thumb:r.thumb})});
+    if(!x.ok)throw 0;r.synced=true;saveIng();return true}catch(e){r.synced=false;saveIng();return false}
+}
+async function pullIng(code){
+  try{const x=await fetch('/api/ingredients?code='+encodeURIComponent(code),{cache:'no-store'});
+    if(x.status!==200)return;const r=await x.json();
+    if(r&&r.text&&(!saved[code]||saved[code].synced!==false&&(r.t||0)>=(saved[code].t||0))){saved[code]={text:r.text,name:r.name||'',thumb:r.thumb||'',t:r.t||Date.now(),synced:true};if(!saveIng()){saved[code].thumb='';saveIng()}}
+  }catch(e){}
+}
 const hasIng=p=>(p.ingredients_text_en||p.ingredients_text||'').trim().length>=15;
 const NAMES={aspartame:'e951',sucralose:'e955',acesulfame:'e950',saccharin:'e954',cyclamate:'e952',steviol:'e960',stevia:'e960',carrageenan:'e407','xanthan':'e415','guar gum':'e412','locust bean':'e410','sodium benzoate':'e211','potassium sorbate':'e202','sodium nitrite':'e250','sodium nitrate':'e251','potassium nitrate':'e252','monosodium glutamate':'e621','citric acid':'e330','ascorbic acid':'e300','lecithin':'e322','mono- and diglycerides':'e471','mono and diglycerides':'e471','polysorbate':'e433','titanium dioxide':'e171','carboxymethyl':'e466','tartrazine':'e102','sunset yellow':'e110','allura red':'e129','sorbitol':'e420','sulphur dioxide':'e220','sodium metabisulphite':'e223','diphosphates':'e450','triphosphates':'e451','polyphosphates':'e452','modified starch':'e1422','sodium bicarbonate':'e500','ammonium bicarbonate':'e503','caramel colour':'e150d','bha':'e320','bht':'e321'};
 const ALG={milk:'milk',cream:'milk',butter:'milk',whey:'milk',cheese:'milk',lactose:'milk',wheat:'gluten',barley:'gluten',rye:'gluten',oats:'gluten',gluten:'gluten',egg:'eggs',soya:'soybeans',soy:'soybeans',peanut:'peanuts',almond:'nuts',hazelnut:'nuts',cashew:'nuts',walnut:'nuts',pecan:'nuts',pistachio:'nuts',sesame:'sesame',mustard:'mustard',celery:'celery',fish:'fish',prawn:'crustaceans',shrimp:'crustaceans',sulphite:'sulphites',lupin:'lupin'};
@@ -249,7 +260,7 @@ function photoBox(code,p,editing){
   const sv=saved[code],needName=!p.product_name;
   return `<div class="ocr" id="ocr">
     <h3>${editing?'Update the ingredients':'Ingredients missing'}</h3>
-    <p>${editing?'Take a new photo or fix the text below.':'Take a clear, close photo of the ingredients list. Plainly reads it, scores the product and remembers it for this barcode.'}</p>
+    <p>${editing?'Take a new photo or fix the text below.':'Take a clear, close photo of the ingredients list. Plainly reads it, scores the product and saves it so everyone using Plainly gets the score for this barcode.'}</p>
     ${needName?`<label for="pname">Product name</label><input type="text" id="pname" placeholder="e.g. Chocolate oat bar" value="${esc(sv?.name||'')}">`:''}
     <button class="btn go" id="ocrBtn">${sv?'Retake ingredients photo':'Photo of ingredients'}</button>
     <input type="file" id="ocrFile" accept="image/*" capture="environment" class="hidden">
@@ -266,9 +277,11 @@ function wirePhoto(code){
   const wireCalc=()=>{const b=$('calc');if(b)b.onclick=()=>{
     const text=$('ingTxt').value.trim();if(text.length<5){$('ingTxt').focus();return}
     const name=($('pname')?.value||'').trim()||saved[code]?.name||'';
-    saved[code]={text,name,thumb,t:Date.now()};
+    saved[code]={text,name,thumb,t:Date.now(),synced:false};
     if(!saveIng()){saved[code].thumb='';saveIng()}
     show(code,cur.p);
+    const b2=$('calc');if(b2)b2.disabled=true;
+    pushIng(code).then(ok=>{const n=$('syncNote');if(n)n.textContent=ok?'Shared with your family':'Saved on this phone. It will be shared when you’re back online.'});
   }};
   wireCalc();
   $('ocrBtn').onclick=()=>$('ocrFile').click();
@@ -314,10 +327,10 @@ function render(code,p,a,o={}){
   <div class="verdict">
     <div class="ring"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="54" fill="none" stroke="var(--line)" stroke-width="12"/><circle cx="60" cy="60" r="54" fill="none" stroke="${c}" stroke-width="12" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${off}" style="transition:stroke-dashoffset .8s"/></svg>
       <div class="n"><b>${a.score==null?'?':a.score}</b><small>out of 100</small></div></div>
-    <div><span class="pill" style="background:${c}">${v[0]}</span><p class="vtx">${v[1]}</p>${a.estimated&&a.nova?`<div class="est">Estimated from ${o.fromPhoto?'your ingredients photo':'ingredients'} (no official NOVA rating yet).</div>`:''}</div>
+    <div><span class="pill" style="background:${c}">${v[0]}</span><p class="vtx">${v[1]}</p>${a.estimated&&a.nova?`<div class="est">Estimated from ${o.fromPhoto?'the ingredients photo':'ingredients'} (no official NOVA rating yet).</div>`:''}</div>
   </div>
   <div class="scale">${[1,2,3,4].map(n=>`<div class="${n===a.nova?'on':''}" style="${n===a.nova?'background:'+COL[n]:''}">NOVA ${n}<br>${['Whole','Ingredient','Processed','Ultra'][n-1]}</div>`).join('')}</div>
-  ${o.fromPhoto?`<div class="src">${sv.thumb?`<img src="${esc(sv.thumb)}" alt="">`:''}<span>Ingredients from your photo, saved ${esc(new Date(sv.t).toLocaleDateString('en-GB',{day:'numeric',month:'short'}))}</span><button id="editIng">Edit</button></div>`:''}
+  ${o.fromPhoto?`<div class="src">${sv.thumb?`<img src="${esc(sv.thumb)}" alt="">`:''}<span>Ingredients from a photo, added ${esc(new Date(sv.t).toLocaleDateString('en-GB',{day:'numeric',month:'short'}))}<br><small id="syncNote">${sv.synced===false?'Saved on this phone. It will be shared when you’re back online.':'Shared with your family'}</small></span><button id="editIng">Edit</button></div>`:''}
   <h3>What we flagged</h3>
   ${flags.length?`<ul class="flags">${flags.join('')}</ul>`:'<p class="ok">No additives or seed oils found in the listed ingredients.</p>'}
   ${a.all.length?`<h3>Allergens</h3><p class="ok">Contains ${esc(a.all.join(', '))}${o.fromPhoto?' (detected from the text, so always check the pack)':''}.</p>`:''}
@@ -336,6 +349,7 @@ async function lookup(code){
   if(code.length<6){msg('That doesn’t look like a barcode number.',1);return}
   msg('Looking up '+code+'…');
   let p=null;
+  const pulled=pullIng(code);
   try{
     const r=await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,brands,quantity,image_front_small_url,nova_group,ingredients_text,ingredients_text_en,ingredients_n,additives_tags,allergens_tags,nutriscore_grade`);
     const j=await r.json();
@@ -344,6 +358,7 @@ async function lookup(code){
     if(!saved[code]){msg('Couldn’t reach the food database. Check your connection and try again.',1);return}
     p={_offline:true};
   }
+  await pulled;
   msg(p._notFound&&!saved[code]?'Not in the food database yet. Add a photo of the ingredients to score it.':'');
   show(code,p);
 }
@@ -393,6 +408,8 @@ $('photo').onchange=async e=>{
 };
 $('manForm').onsubmit=e=>{e.preventDefault();stopCam();lookup($('code').value)};
 drawHist();
+const syncAll=()=>{for(const c of Object.keys(saved))if(saved[c].synced!==true)pushIng(c)};
+syncAll();addEventListener('online',syncAll);
 if('serviceWorker' in navigator&&location.protocol==='https:'){navigator.serviceWorker.register('/sw.js').catch(()=>{})}
 }
 </script>

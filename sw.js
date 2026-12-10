@@ -1,6 +1,6 @@
 // Plainly service worker: keeps the app shell available offline.
 // Product lookups (Open Food Facts) always go to the network.
-const CACHE = 'plainly-v1';
+const CACHE = 'plainly-v2';
 const SHELL = ['/', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/icon-180.png',
   'https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js'];
 
@@ -16,7 +16,7 @@ self.addEventListener('activate', e => {
 
 self.addEventListener('fetch', e => {
   const req = e.request;
-  if (req.method !== 'GET' || req.url.includes('openfoodfacts.org')) return;
+  if (req.method !== 'GET' || req.url.includes('openfoodfacts.org') || new URL(req.url).pathname.startsWith('/api/')) return;
   if (req.mode === 'navigate') {
     // Network first so updates show up, cached copy when offline
     e.respondWith(fetch(req).then(r => {
