@@ -2,7 +2,15 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="icon" type="image/png" href="/icon-192.png">
+<meta name="theme-color" content="#12372a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Plainly">
 <title>Plainly food scanner</title>
 <meta name="claude:search" content="A mobile-first food barcode scanner. Point the phone camera at a product barcode, or type the number, and it looks the product up in Open Food Facts and rates it Safe, Processed or Ultra-processed with a 0 to 100 score. It flags additives, seed oils and allergens and keeps a history of past scans. Similar to processed-food scanner apps such as Yuka.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -19,7 +27,7 @@
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
 h1,h2,h3{font-family:Fraunces,Georgia,serif;line-height:1.05;margin:0;text-wrap:balance}
 button,input{font:inherit}
-.wrap{max-width:520px;margin:0 auto;padding:0 16px 40px}
+.wrap{max-width:520px;margin:0 auto;padding:0 max(16px,env(safe-area-inset-right)) calc(40px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
 .btn{min-height:48px;border:0;border-radius:14px;padding:0 18px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px}
 .btn:focus-visible,input:focus-visible{outline:3px solid var(--proc);outline-offset:2px}
 .hidden{display:none!important}
@@ -29,7 +37,8 @@ button,input{font:inherit}
 <body>
 
 <style>
-.top{background:var(--leaf);color:#e9f7ee;padding:18px 16px 92px}
+html{background:var(--bg)}
+.top{background:var(--leaf);color:#e9f7ee;padding:calc(18px + env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 92px max(16px,env(safe-area-inset-left))}
 .top .in{max-width:520px;margin:0 auto;display:flex;align-items:center;gap:10px}
 .top h1{font-size:30px;font-weight:800;letter-spacing:-.01em}
 .top p{margin:4px 0 0;color:#a9d3b8;font-size:15px}
@@ -112,6 +121,20 @@ details{margin-top:18px;border-top:1px solid var(--line);padding-top:12px}
 summary{cursor:pointer;font-weight:700;min-height:32px}
 details p{font-size:14px;color:var(--mut);margin:8px 0 0}
 .res .row{margin-top:18px}
+.ocr{margin-top:18px;border-radius:18px;padding:16px;background:light-dark(#fff6e3,#2a2414);border:1px solid light-dark(#f0d9a6,#4a3e1f)}
+.ocr h3{margin:0 0 6px}
+.ocr p{margin:0 0 12px;font-size:15px;color:var(--mut)}
+.ocr .btn{width:100%}
+.ocr input[type=text],.ocr textarea{width:100%;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:12px;font:16px/1.45 Figtree,system-ui,sans-serif;margin-bottom:10px}
+.ocr textarea{min-height:150px;resize:vertical}
+.ocr label{display:block;font-size:14px;font-weight:700;margin:4px 0 6px}
+.shot{width:100%;max-height:220px;object-fit:cover;border-radius:12px;display:block;margin-bottom:10px}
+.bar{height:8px;border-radius:9px;background:var(--line);overflow:hidden;margin:6px 0 4px}
+.bar i{display:block;height:100%;width:0;background:var(--proc);transition:width .3s}
+.src{display:flex;gap:10px;align-items:center;margin-top:14px;padding:10px;border-radius:12px;background:var(--bg);font-size:14px;color:var(--mut)}
+.src img{width:44px;height:44px;border-radius:8px;object-fit:cover;flex:none}
+.src span{flex:1}
+.src button{background:none;border:0;color:var(--ink);font-weight:700;text-decoration:underline;cursor:pointer;min-height:44px;padding:0 4px}
 </style>
 <section class="res hidden" id="res" aria-live="polite"></section>
 
@@ -171,7 +194,8 @@ function analyse(p){
   }).sort((a,b)=>b.lvl-a.lvl);
   const oils=SEED.filter(o=>ing.includes(o));
   const all=(p.allergens_tags||[]).map(t=>t.replace(/^\w+:/,'').replace(/-/g,' '));
-  let score=nova?{1:94,2:82,3:62,4:32}[nova]:50;
+  if(!nova) return {nova:0,estimated,adds,oils,all,score:null,ing};
+  let score={1:94,2:82,3:62,4:32}[nova];
   adds.forEach(a=>score-=LVL[a.lvl][2]);
   if(oils.length) score-=6;
   score+={a:5,b:2,c:0,d:-5,e:-10}[p.nutriscore_grade]||0;
@@ -179,28 +203,130 @@ function analyse(p){
   return {nova,estimated,adds,oils,all,score,ing};
 }
 
-function render(code,p,a){
-  const c=a.nova?COL[a.nova]:'var(--mut)',v=a.nova?NOVA[a.nova]:['Unknown','Not enough ingredient data to judge this product.'];
-  const C=2*Math.PI*54,off=C*(1-a.score/100);
+// ---- Ingredient photos: saved per barcode on this phone ----
+const IK='plainly.ingredients.v1';
+let saved={};try{saved=JSON.parse(localStorage.getItem(IK)||'{}')}catch(e){}
+const saveIng=()=>{try{localStorage.setItem(IK,JSON.stringify(saved));return true}catch(e){return false}};
+const hasIng=p=>(p.ingredients_text_en||p.ingredients_text||'').trim().length>=15;
+const NAMES={aspartame:'e951',sucralose:'e955',acesulfame:'e950',saccharin:'e954',cyclamate:'e952',steviol:'e960',stevia:'e960',carrageenan:'e407','xanthan':'e415','guar gum':'e412','locust bean':'e410','sodium benzoate':'e211','potassium sorbate':'e202','sodium nitrite':'e250','sodium nitrate':'e251','potassium nitrate':'e252','monosodium glutamate':'e621','citric acid':'e330','ascorbic acid':'e300','lecithin':'e322','mono- and diglycerides':'e471','mono and diglycerides':'e471','polysorbate':'e433','titanium dioxide':'e171','carboxymethyl':'e466','tartrazine':'e102','sunset yellow':'e110','allura red':'e129','sorbitol':'e420','sulphur dioxide':'e220','sodium metabisulphite':'e223','diphosphates':'e450','triphosphates':'e451','polyphosphates':'e452','modified starch':'e1422','sodium bicarbonate':'e500','ammonium bicarbonate':'e503','caramel colour':'e150d','bha':'e320','bht':'e321'};
+const ALG={milk:'milk',cream:'milk',butter:'milk',whey:'milk',cheese:'milk',lactose:'milk',wheat:'gluten',barley:'gluten',rye:'gluten',oats:'gluten',gluten:'gluten',egg:'eggs',soya:'soybeans',soy:'soybeans',peanut:'peanuts',almond:'nuts',hazelnut:'nuts',cashew:'nuts',walnut:'nuts',pecan:'nuts',pistachio:'nuts',sesame:'sesame',mustard:'mustard',celery:'celery',fish:'fish',prawn:'crustaceans',shrimp:'crustaceans',sulphite:'sulphites',lupin:'lupin'};
+function fromText(t){
+  const s=t.toLowerCase(),codes=new Set();
+  for(const m of s.matchAll(/\be\s?-?(\d{3,4})([a-z]{0,4})\b/g))codes.add('e'+m[1]+(m[2]&&ADD['e'+m[1]+m[2]]?m[2]:''));
+  for(const [k,c] of Object.entries(NAMES))if(new RegExp('\\b'+k.replace(/[-]/g,'\\-')).test(s))codes.add(c);
+  const al=new Set();for(const [k,v] of Object.entries(ALG))if(new RegExp('\\b'+k).test(s))al.add(v);
+  return {additives_tags:[...codes].map(c=>'en:'+c),allergens_tags:[...al].map(a=>'en:'+a)};
+}
+function withSaved(p,code){
+  const sv=saved[code];if(!sv||hasIng(p))return p;
+  const x=fromText(sv.text);
+  return {...p,product_name:p.product_name||sv.name,ingredients_text_en:sv.text,ingredients_text:sv.text,ingredients_n:null,
+    additives_tags:x.additives_tags,allergens_tags:(p.allergens_tags||[]).length?p.allergens_tags:x.allergens_tags,_photo:sv};
+}
+function cleanIng(t){
+  t=t.replace(/\r/g,'').replace(/-\n/g,'').replace(/\s*\n\s*/g,' ').replace(/[|_~]/g,' ').replace(/\s+/g,' ').trim();
+  const m=t.match(/ingredients?\s*[:;.\-]?\s*(.+)/i);if(m)t=m[1];
+  t=t.split(/\b(allergy advice|allergen advice|for allergens|nutrition|typical values|storage|store in|best before|once opened|produced in|packed in|manufactured)\b/i)[0];
+  return t.trim().replace(/[.,;\s]+$/,'');
+}
+let tw=null,onProg=()=>{};
+async function readText(canvas){
+  if(!window.Tesseract)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';s.onload=ok;s.onerror=no;document.head.appendChild(s)});
+  if(!tw)tw=await Tesseract.createWorker('eng',1,{logger:m=>{if(m.status==='recognizing text')onProg(m.progress)}});
+  return (await tw.recognize(canvas)).data.text;
+}
+async function prepImage(f){
+  const bmp=await createImageBitmap(f),k=Math.min(1,1800/Math.max(bmp.width,bmp.height));
+  const c=document.createElement('canvas');c.width=Math.round(bmp.width*k);c.height=Math.round(bmp.height*k);
+  const x=c.getContext('2d');x.filter='grayscale(1) contrast(1.35)';x.drawImage(bmp,0,0,c.width,c.height);
+  const t=document.createElement('canvas'),tk=Math.min(1,360/Math.max(bmp.width,bmp.height));t.width=Math.round(bmp.width*tk);t.height=Math.round(bmp.height*tk);
+  t.getContext('2d').drawImage(bmp,0,0,t.width,t.height);
+  return {canvas:c,thumb:t.toDataURL('image/jpeg',0.6)};
+}
+let cur=null; // {code, p} of the product on screen
+
+function photoBox(code,p,editing){
+  const sv=saved[code],needName=!p.product_name;
+  return `<div class="ocr" id="ocr">
+    <h3>${editing?'Update the ingredients':'Ingredients missing'}</h3>
+    <p>${editing?'Take a new photo or fix the text below.':'Take a clear, close photo of the ingredients list. Plainly reads it, scores the product and remembers it for this barcode.'}</p>
+    ${needName?`<label for="pname">Product name</label><input type="text" id="pname" placeholder="e.g. Chocolate oat bar" value="${esc(sv?.name||'')}">`:''}
+    <button class="btn go" id="ocrBtn">${sv?'Retake ingredients photo':'Photo of ingredients'}</button>
+    <input type="file" id="ocrFile" accept="image/*" capture="environment" class="hidden">
+    <div id="ocrState">${sv?editArea(sv.thumb,sv.text):''}</div>
+  </div>`;
+}
+function editArea(thumb,text){
+  return `<div style="margin-top:12px">${thumb?`<img class="shot" src="${esc(thumb)}" alt="Your ingredients photo">`:''}
+    <label for="ingTxt">Ingredients we read. Fix any mistakes</label><textarea id="ingTxt">${esc(text)}</textarea>
+    <button class="btn go" id="calc">Calculate score</button></div>`;
+}
+function wirePhoto(code){
+  let thumb=saved[code]?.thumb||'';
+  const wireCalc=()=>{const b=$('calc');if(b)b.onclick=()=>{
+    const text=$('ingTxt').value.trim();if(text.length<5){$('ingTxt').focus();return}
+    const name=($('pname')?.value||'').trim()||saved[code]?.name||'';
+    saved[code]={text,name,thumb,t:Date.now()};
+    if(!saveIng()){saved[code].thumb='';saveIng()}
+    show(code,cur.p);
+  }};
+  wireCalc();
+  $('ocrBtn').onclick=()=>$('ocrFile').click();
+  $('ocrFile').onchange=async e=>{
+    const f=e.target.files[0];if(!f)return;e.target.value='';
+    const st=$('ocrState');
+    try{
+      const im=await prepImage(f);thumb=im.thumb;
+      st.innerHTML=`<div style="margin-top:12px"><img class="shot" src="${esc(thumb)}" alt=""><div class="bar"><i id="pg"></i></div><p id="pgt">Loading text reader…</p></div>`;
+      onProg=v=>{const g=$('pg');if(g){g.style.width=Math.round(v*100)+'%';$('pgt').textContent='Reading ingredients… '+Math.round(v*100)+'%'}};
+      const raw=await readText(im.canvas);
+      const text=cleanIng(raw);
+      st.innerHTML=editArea(thumb,text||raw.trim());
+      if(!text)st.insertAdjacentHTML('afterbegin','<p>We couldn’t find an ingredients list clearly. Check the text, or retake the photo closer and in good light.</p>');
+      wireCalc();
+    }catch(x){st.innerHTML='<p style="color:var(--upf);margin-top:10px">Couldn’t read that photo. Check your connection (the text reader downloads once), then try again.</p>'}
+  };
+}
+
+function show(code,p){
+  cur={code,p};
+  const q=withSaved(p,code),a=analyse(q),fromPhoto=!!q._photo,missing=!hasIng(q);
+  render(code,q,a,{fromPhoto,missing,notFound:!!p._notFound});
+  if(a.score!=null||fromPhoto){
+    hist=hist.filter(h=>h.code!==code);
+    hist.unshift({code,name:q.product_name||'Unnamed product',brand:q.brands||'',score:a.score,nova:a.nova,t:Date.now()});
+    saveHist();drawHist();
+  }
+}
+
+function render(code,p,a,o={}){
+  const c=a.nova?COL[a.nova]:'var(--mut)',v=a.nova?NOVA[a.nova]:['Unknown','Not enough ingredient data to judge this product yet.'];
+  const C=2*Math.PI*54,off=a.score==null?C:C*(1-a.score/100);
   const flags=[];
   a.adds.forEach(x=>flags.push(`<li><span class="dot" style="background:${LVL[x.lvl][1]}"></span><div>${esc(x.name)} <small>${esc(x.code)} · ${LVL[x.lvl][0]}</small></div></li>`));
   if(a.oils.length) flags.push(`<li><span class="dot" style="background:var(--proc)"></span><div>Seed or refined oils <small>${esc(a.oils.join(', '))}</small></div></li>`);
+  const sv=p._photo;
   $('res').innerHTML=`
-  <div class="prod">${p.image_front_small_url?`<img src="${esc(p.image_front_small_url)}" alt="" onerror="this.outerHTML='<div class=ph>No photo</div>'">`:'<div class="ph">No photo</div>'}
-    <div><h2>${esc(p.product_name||'Unnamed product')}</h2><div class="brand">${esc([p.brands,p.quantity].filter(Boolean).join(' · '))||'Brand unknown'} · ${esc(code)}</div></div></div>
+  <div class="prod">${p.image_front_small_url?`<img src="${esc(p.image_front_small_url)}" alt="" onerror="this.outerHTML='<div class=ph>No photo</div>'">`:sv&&sv.thumb?`<img src="${esc(sv.thumb)}" alt="">`:'<div class="ph">No photo</div>'}
+    <div><h2>${esc(p.product_name||(o.notFound?'New product':'Unnamed product'))}</h2><div class="brand">${esc([p.brands,p.quantity].filter(Boolean).join(' · '))||'Brand unknown'} · ${esc(code)}</div></div></div>
+  ${o.missing?photoBox(code,p,false):''}
+  ${o.missing&&a.score==null?'':`
   <div class="verdict">
     <div class="ring"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="54" fill="none" stroke="var(--line)" stroke-width="12"/><circle cx="60" cy="60" r="54" fill="none" stroke="${c}" stroke-width="12" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${off}" style="transition:stroke-dashoffset .8s"/></svg>
-      <div class="n"><b>${a.score}</b><small>out of 100</small></div></div>
-    <div><span class="pill" style="background:${c}">${v[0]}</span><p class="vtx">${v[1]}</p>${a.estimated&&a.nova?'<div class="est">Estimated from ingredients (no official NOVA rating yet).</div>':''}</div>
+      <div class="n"><b>${a.score==null?'?':a.score}</b><small>out of 100</small></div></div>
+    <div><span class="pill" style="background:${c}">${v[0]}</span><p class="vtx">${v[1]}</p>${a.estimated&&a.nova?`<div class="est">Estimated from ${o.fromPhoto?'your ingredients photo':'ingredients'} (no official NOVA rating yet).</div>`:''}</div>
   </div>
   <div class="scale">${[1,2,3,4].map(n=>`<div class="${n===a.nova?'on':''}" style="${n===a.nova?'background:'+COL[n]:''}">NOVA ${n}<br>${['Whole','Ingredient','Processed','Ultra'][n-1]}</div>`).join('')}</div>
+  ${o.fromPhoto?`<div class="src">${sv.thumb?`<img src="${esc(sv.thumb)}" alt="">`:''}<span>Ingredients from your photo, saved ${esc(new Date(sv.t).toLocaleDateString('en-GB',{day:'numeric',month:'short'}))}</span><button id="editIng">Edit</button></div>`:''}
   <h3>What we flagged</h3>
   ${flags.length?`<ul class="flags">${flags.join('')}</ul>`:'<p class="ok">No additives or seed oils found in the listed ingredients.</p>'}
-  ${a.all.length?`<h3>Allergens</h3><p class="ok">Contains ${esc(a.all.join(', '))}.</p>`:''}
+  ${a.all.length?`<h3>Allergens</h3><p class="ok">Contains ${esc(a.all.join(', '))}${o.fromPhoto?' (detected from the text, so always check the pack)':''}.</p>`:''}
   <details><summary>Ingredients</summary><p>${esc(a.ing||'No ingredients listed for this product.')}</p>
-  ${p.nutriscore_grade&&p.nutriscore_grade.length===1?`<p>Nutri-Score: <b>${esc(p.nutriscore_grade.toUpperCase())}</b></p>`:''}</details>
-  <div class="row"><button class="btn go" id="again">Scan another</button><a class="btn alt" style="text-decoration:none" href="https://world.openfoodfacts.org/product/${encodeURIComponent(code)}" target="_blank" rel="noopener">Full data</a></div>`;
+  ${p.nutriscore_grade&&p.nutriscore_grade.length===1?`<p>Nutri-Score: <b>${esc(p.nutriscore_grade.toUpperCase())}</b></p>`:''}</details>`}
+  <div class="row"><button class="btn go" id="again">Scan another</button>${o.notFound?'':`<a class="btn alt" style="text-decoration:none" href="https://world.openfoodfacts.org/product/${encodeURIComponent(code)}" target="_blank" rel="noopener">Full data</a>`}</div>`;
   $('res').classList.remove('hidden');
+  if(o.missing)wirePhoto(code);
+  if($('editIng'))$('editIng').onclick=()=>{$('editIng').closest('.src').insertAdjacentHTML('afterend',photoBox(code,p,true));$('editIng').remove();wirePhoto(code)};
   $('again').onclick=()=>{$('res').classList.add('hidden');window.scrollTo({top:0,behavior:'smooth'});startCam()};
   $('res').scrollIntoView({behavior:'smooth',block:'start'});
 }
@@ -209,20 +335,22 @@ async function lookup(code){
   code=String(code).replace(/\D/g,'');
   if(code.length<6){msg('That doesn’t look like a barcode number.',1);return}
   msg('Looking up '+code+'…');
+  let p=null;
   try{
     const r=await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,brands,quantity,image_front_small_url,nova_group,ingredients_text,ingredients_text_en,ingredients_n,additives_tags,allergens_tags,nutriscore_grade`);
     const j=await r.json();
-    if(j.status!==1||!j.product){msg('',0);$('res').innerHTML=`<h2>Not found</h2><p class="ok" style="margin-top:8px">Barcode ${esc(code)} isn’t in Open Food Facts yet. You can add it with their free app, then scan again.</p><div class="row"><button class="btn go" id="again">Scan another</button></div>`;$('res').classList.remove('hidden');$('again').onclick=()=>{$('res').classList.add('hidden');startCam()};return}
-    const p=j.product,a=analyse(p);msg('');render(code,p,a);
-    hist=hist.filter(h=>h.code!==code);
-    hist.unshift({code,name:p.product_name||'Unnamed product',brand:p.brands||'',score:a.score,nova:a.nova,t:Date.now()});
-    saveHist();drawHist();
-  }catch(e){msg('Couldn’t reach the food database. Check your connection and try again.',1)}
+    p=(j.status===1&&j.product)?j.product:{_notFound:true};
+  }catch(e){
+    if(!saved[code]){msg('Couldn’t reach the food database. Check your connection and try again.',1);return}
+    p={_offline:true};
+  }
+  msg(p._notFound&&!saved[code]?'Not in the food database yet. Add a photo of the ingredients to score it.':'');
+  show(code,p);
 }
 
 function drawHist(){
   $('empty').classList.toggle('hidden',hist.length>0);$('clr').classList.toggle('hidden',!hist.length);
-  $('hl').innerHTML=hist.map((h,i)=>`<li><button data-i="${i}"><span class="s" style="background:${h.nova?COL[h.nova]:'var(--mut)'}">${+h.score}</span><span class="t"><span>${esc(h.name)}</span><small>${esc(h.nova?NOVA[h.nova][0]:'Unknown')}${h.brand?' · '+esc(h.brand):''}</small></span></button></li>`).join('');
+  $('hl').innerHTML=hist.map((h,i)=>`<li><button data-i="${i}"><span class="s" style="background:${h.nova?COL[h.nova]:'var(--mut)'}">${h.score==null?'?':+h.score}</span><span class="t"><span>${esc(h.name)}</span><small>${esc(h.nova?NOVA[h.nova][0]:'Unknown')}${h.brand?' · '+esc(h.brand):''}</small></span></button></li>`).join('');
 }
 $('hl').onclick=e=>{const b=e.target.closest('button');if(b){stopCam();lookup(hist[+b.dataset.i].code)}};
 $('clr').onclick=()=>{hist=[];saveHist();drawHist()};
@@ -265,6 +393,7 @@ $('photo').onchange=async e=>{
 };
 $('manForm').onsubmit=e=>{e.preventDefault();stopCam();lookup($('code').value)};
 drawHist();
+if('serviceWorker' in navigator&&location.protocol==='https:'){navigator.serviceWorker.register('/sw.js').catch(()=>{})}
 }
 </script>
 </body>
